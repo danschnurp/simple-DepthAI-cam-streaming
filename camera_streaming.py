@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import cv2
 import depthai as dai
 import pyvirtualcam
 import sys
@@ -10,7 +11,7 @@ with dai.Pipeline() as pipeline:
     # Define source and output
     cam = pipeline.create(dai.node.Camera).build(dai.CameraBoardSocket.CAM_A)
     cam_input_q = cam.inputControl.createInputQueue()
-    coef = 1.5
+    coef = 2
     output_width = int(1920 //coef)
     output_height = int(1080 // coef)
     stream_q = cam.requestOutput((output_width, output_height)).createOutputQueue()
@@ -37,11 +38,24 @@ with dai.Pipeline() as pipeline:
     ctrl = dai.CameraControl()
     # ctrl.setAutoExposureRegion(roi_x, roi_y, roi_width, roi_height)
 
-    ctrl.setAutoExposureCompensation(4)
+    ctrl.setAutoExposureCompensation(6)
 
     cam_q_in.send(ctrl)
     # print(f"Set center ROI: x={roi_x}, y={roi_y}, w={roi_width}, h={roi_height}")
 
+
+    def letterbox(frame, target_w, target_h):
+        h, w = frame.shape[:2]
+        scale = min(target_w / w, target_h / h)
+        new_w, new_h = int(w * scale), int(h * scale)
+        resized = cv2.resize(frame, (new_w, new_h))
+        canvas = cv2.copyMakeBorder(
+            resized,
+            (target_h - new_h) // 2, (target_h - new_h + 1) // 2,
+            (target_w - new_w) // 2, (target_w - new_w + 1) // 2,
+            cv2.BORDER_CONSTANT, value=0,
+        )
+        return canvas
 
     try:
         with pyvirtualcam.Camera(width=output_width, height=output_height, fps=30, fmt=pyvirtualcam.PixelFormat.BGR) as vcam:
@@ -49,8 +63,10 @@ with dai.Pipeline() as pipeline:
 
             while pipeline.isRunning():
                 img_hd = stream_q.get()
-                frame  = img_hd.getCvFrame()
-
+                frame = img_hd.getCvFrame()
+                # frame = frame_raw[:, frame_raw.shape[1] // 2:]
+                rotated = cv2.rotate(frame, cv2.ROTATE_90_CLOCKWISE)
+                frame = letterbox(rotated, output_width, output_height)
 
                 vcam.send(frame)
 

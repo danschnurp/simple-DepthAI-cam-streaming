@@ -9,49 +9,45 @@ print("Starting DepthAI Virtual Camera for macOS...")
 with dai.Pipeline() as pipeline:
     # Define source and output
     cam = pipeline.create(dai.node.Camera).build(dai.CameraBoardSocket.CAM_A)
-    cam_input_q = cam.inputControl.createInputQueue()
-    coef = 1.5
-    output_width = int(1920 //coef)
-    output_height = int(1080 // coef)
-    stream_q = cam.requestOutput((output_width, output_height)).createOutputQueue()
 
-    cam_q_in = cam.inputControl.createInputQueue()
+    # set Auto Exposure Compensation -9 (darkest) and for 9 more light sensitivity
+    cam.initialControl.setAutoExposureCompensation(2)
 
-    # Connect to device and start pipeline
+    # set smaller resolution for better FPS
+    coef_divider = 3
+    fps = 20
+    output_width = int(1920 // coef_divider)
+    output_height = int(1080 // coef_divider)
+    # connect this config with previous step
+    stream_q = cam.requestOutput(
+        (output_width, output_height),
+        type=dai.ImgFrame.Type.BGR888i,
+        fps=fps,
+    )
+
+    # set horizontal flip to left is right  and the right is the left
+    manip = pipeline.create(dai.node.ImageManip)
+    manip.initialConfig.addFlipHorizontal()
+    # connect this config with previous step
+    stream_q.link(manip.inputImage)
+
+
+    # final step before streaming
+    cam_q_in = manip.out.createOutputQueue()
+    # start pipeline
     pipeline.start()
 
-    # # Set exposure and focus to center region
-    # sensor_width = 4056
-    # sensor_height = 3040
-    #
-    # # Define region size (30% of width/height, as in your original example)
-    # roi_width = int(sensor_width * 0.3)
-    # roi_height = int(sensor_height * 0.3)
-    #
-    # # Set the ROI coordinates for the bottom-left corner:
-    # # roi_x starts at 0 for the left edge.
-    # roi_x = sensor_width // 2
-    # # roi_y starts at (sensor_height - roi_height) for the bottom edge.
-    # roi_y = sensor_height - roi_height
-    #
-    ctrl = dai.CameraControl()
-    # ctrl.setAutoExposureRegion(roi_x, roi_y, roi_width, roi_height)
-
-    ctrl.setAutoExposureCompensation(4)
-
-    cam_q_in.send(ctrl)
-    # print(f"Set center ROI: x={roi_x}, y={roi_y}, w={roi_width}, h={roi_height}")
-
-
     try:
-        with pyvirtualcam.Camera(width=output_width, height=output_height, fps=30, fmt=pyvirtualcam.PixelFormat.BGR) as vcam:
+        with pyvirtualcam.Camera(width=output_width,
+                                 height=output_height,
+                                 fps=fps,
+                                 fmt=pyvirtualcam.PixelFormat.BGR
+                                 ) as vcam:
             print(f'Virtual camera started: {vcam.device}')
 
             while pipeline.isRunning():
-                img_hd = stream_q.get()
+                img_hd = cam_q_in.get()
                 frame  = img_hd.getCvFrame()
-
-
                 vcam.send(frame)
 
 
@@ -64,7 +60,3 @@ with dai.Pipeline() as pipeline:
         print("3. Restart your Mac")
         print("4. Run this script again")
         sys.exit(1)
-
-
-
-
